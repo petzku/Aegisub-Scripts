@@ -4,7 +4,7 @@ export script_name =        "Noter"
 export script_description = "Add a 'note' comment block at the end of the current line"
 export script_author =      "petzku"
 export script_namespace =   "petzku.Noter"
-export script_version =     "0.5.0"
+export script_version =     "0.6.0"
 
 -- TODO: arbitrary pre/postfix support
 PRE = "@ED "
@@ -86,6 +86,21 @@ at_cursor = (sub, _, act) ->
         sub[act] = add_note line, PRE, POST, curpos
 
 
+_remove_at_notes = (line) ->
+    line.text = line.text\gsub "%b{}", (block) -> "" if "{@" == block\sub 1,2
+    line
+_remove_all_notes = (line) ->
+    line.text = line.text\gsub "%b{}", (block) -> "" unless (block\match "\\") or (block\match "%*")
+    line
+
+remove_notes = (sub, _, act) ->
+    line = sub[act]
+    sub[act] = if line\match "{@"
+        _remove_at_notes line
+    else
+        _remove_all_notes line
+
+
 cycle_marker = (sub, sel) ->
     for i in *sel
         line = sub[i]
@@ -111,5 +126,6 @@ if aegisub.gui and aegisub.gui.get_cursor
     aegisub.register_macro "#{script_name}/Add note", "Add a 'note' comment block at cursor position, or cycle its @ marker if already present", at_cursor
 else
     aegisub.register_macro "#{script_name}/Add note", "Add a 'note' comment block at the end of the current line, or cycle its @ marker if already present", main
+aegisub.register_macro "#{script_name}/Remove notes", "Remove all inline notes from the active line. First run removes anything starting with @, second run removes everything but tags", remove_notes
 aegisub.register_macro "#{script_name}/Cycle marker", "Cycle ED/TM/TS/... effect marker for selected lines", cycle_marker
 aegisub.register_macro "#{script_name}/Add marker", "Copy marker from inline @'s into effect, or cycle if none present", copy_marker
