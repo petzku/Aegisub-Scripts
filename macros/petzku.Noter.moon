@@ -4,7 +4,7 @@ export script_name =        "Noter"
 export script_description = "Add a 'note' comment block at the end of the current line"
 export script_author =      "petzku"
 export script_namespace =   "petzku.Noter"
-export script_version =     "0.4.0"
+export script_version =     "0.5.0"
 
 -- TODO: arbitrary pre/postfix support
 PRE = "@ED "
@@ -12,26 +12,16 @@ POST = " -p"
 
 MARKERS = {"ED", "TM", "TLC", "TS", "ST", "QC"}
 
-add_note = (line, pre, post, idx = #line.text+1) ->
-    beg, den = line.text\sub(1, idx-1), line.text\sub(idx)
-    line.text = beg .. "{#{pre}#{post}}" .. den
-    if aegisub.gui and aegisub.gui.set_cursor
-        aegisub.gui.set_cursor idx + 1 + #pre
-    line
-
-main = (sub, _, act) ->
-    sub[act] = add_note sub[act], PRE, POST
-    
-at_cursor = (sub, _, act) ->
-    sub[act] = add_note sub[act], PRE, POST, aegisub.gui.get_cursor!
-
+-- cycling through markers
 _iof = (k) ->
     for i, v in ipairs MARKERS
         if v == k then return i
     return 0
+_next_marker = (current) -> MARKERS[(_iof(current) % #MARKERS) + 1]
 
+
+-- filter out duplicates—this is kinda hacky
 _filter_dupes = (tbl) ->
-    -- filter out duplicates—this is kinda hacky
     tmp = {}
     for p in *tbl
         tmp[p] = p
@@ -40,10 +30,49 @@ _filter_dupes = (tbl) ->
         table.insert(ret, k)
     ret
 
+
+add_note = (line, pre, post, idx = #line.text+1) ->
+    beg, den = line.text\sub(1, idx-1), line.text\sub(idx)
+    line.text = beg .. "{#{pre}#{post}}" .. den
+    if aegisub.gui and aegisub.gui.set_cursor
+        aegisub.gui.set_cursor idx + 1 + #pre
+    line
+
+cycle_note = (line, old, start) ->
+    new = _next_marker old
+    line.text = line.text\sub(1, start+1) .. new .. line.text\sub(start + 2 + #old)
+    -- adjust cursor if necessary
+    if #new != #old
+        aegisub.gui.set_cursor aegisub.gui.get_cursor! + #new - #old
+    line
+
+
+main = (sub, _, act) ->
+    sub[act] = add_note sub[act], PRE, POST
+
+at_cursor = (sub, _, act) ->
+    line = sub[act]
+    cursorpos = aegisub.gui.get_cursor!
+    -- if selection is within a note, cycle the @ marker
+    if line.text\match "@"
+        st, en = 1, 1
+        while st
+            st, en, match = line.text\find "(%b{})", en
+            continue unless match and "{@" == match\sub 1,2
+            continue unless st <= cursorpos and cursorpos <= en
+
+            old = match\sub(3)\match "^%S+"
+            sub[act] = cycle_note line, old, st
+            return
+
+    -- otherwise, insert a new note at current position
+    sub[act] = add_note line, PRE, POST, cursorpos
+
+
 cycle_marker = (sub, sel) ->
     for i in *sel
         line = sub[i]
-        line.effect = MARKERS[(_iof(line.effect) % #MARKERS) + 1]
+        line.effect = _next_marker(line.effect)
         sub[i] = line
 
 copy_marker = (sub, sel) ->
