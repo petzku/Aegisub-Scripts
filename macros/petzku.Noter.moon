@@ -42,31 +42,48 @@ cycle_note = (line, old, start) ->
     new = _next_marker old
     line.text = line.text\sub(1, start+1) .. new .. line.text\sub(start + 2 + #old)
     -- adjust cursor if necessary
-    if #new != #old
+    if aegisub.gui and aegisub.gui.set_cursor and aegisub.gui.get_cursor and #new != #old
         aegisub.gui.set_cursor aegisub.gui.get_cursor! + #new - #old
     line
 
+-- cycle the note at active cursor position.
+-- returns new line if replaced, or nil if no replacement was done.
+try_cycle_note = (sub, line, curpos) ->
+    st, en = 1, 1
+    while st
+        st, en, match = line.text\find "(%b{})", en
+        break unless st
+        -- must have a @role note
+        continue unless match and "{@" == match\sub 1,2
+        -- cursor inside comment; cursor is "left of" the index, so =st is immediately left of the block
+        continue unless st < curpos and curpos <= en
+
+        old = match\sub(3)\match "^%S+"
+        return cycle_note line, old, st
+    nil
 
 main = (sub, _, act) ->
-    sub[act] = add_note sub[act], PRE, POST
+    line = sub[act]
+
+    -- if there is a comment at line-end: cycle its marker instead
+    -- if you want to add multiple comments, you can separate them with spaces
+    cycled = try_cycle_note sub, line, #line.text if (line.text\match "@") and ("}" == line.text.sub -1)
+    if cycled
+        sub[act] = cycled
+    else
+        sub[act] = add_note line, PRE, POST
 
 at_cursor = (sub, _, act) ->
     line = sub[act]
-    cursorpos = aegisub.gui.get_cursor!
+    curpos = aegisub.gui.get_cursor!
+
     -- if selection is within a note, cycle the @ marker
-    if line.text\match "@"
-        st, en = 1, 1
-        while st
-            st, en, match = line.text\find "(%b{})", en
-            continue unless match and "{@" == match\sub 1,2
-            continue unless st <= cursorpos and cursorpos <= en
-
-            old = match\sub(3)\match "^%S+"
-            sub[act] = cycle_note line, old, st
-            return
-
-    -- otherwise, insert a new note at current position
-    sub[act] = add_note line, PRE, POST, cursorpos
+    cycled = try_cycle_note sub, line, curpos if (line.text\match "@")
+    if cycled
+        sub[act] = cycled
+    else
+        -- otherwise, insert a new note at current position
+        sub[act] = add_note line, PRE, POST, curpos
 
 
 cycle_marker = (sub, sel) ->
@@ -91,8 +108,8 @@ copy_marker = (sub, sel) ->
             sub[i] = line
 
 if aegisub.gui and aegisub.gui.get_cursor
-    aegisub.register_macro "#{script_name}/Add note", script_description, at_cursor
+    aegisub.register_macro "#{script_name}/Add note", "Add a 'note' comment block at cursor position, or cycle its @ marker if already present", at_cursor
 else
-    aegisub.register_macro "#{script_name}/Add note", script_description, main
+    aegisub.register_macro "#{script_name}/Add note", "Add a 'note' comment block at the end of the current line, or cycle its @ marker if already present", main
 aegisub.register_macro "#{script_name}/Cycle marker", "Cycle ED/TM/TS/... effect marker for selected lines", cycle_marker
 aegisub.register_macro "#{script_name}/Add marker", "Copy marker from inline @'s into effect, or cycle if none present", copy_marker
